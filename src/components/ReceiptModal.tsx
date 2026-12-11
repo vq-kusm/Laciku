@@ -205,6 +205,36 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <span className="text-slate-600">Sudah Dibayar (DP/Cicilan)</span>
                     <span>{formatRupiah(debtInfo.paidAmount)}</span>
                   </div>
+                  {(() => {
+                    const installments = transaction.debtPayments || [];
+                    const dpAmount = Math.max(
+                      0,
+                      debtInfo.paidAmount -
+                        installments.reduce((s, p) => s + p.amount, 0)
+                    );
+                    if (dpAmount <= 0 && installments.length === 0) return null;
+                    return (
+                      <div className="space-y-0.5 border-l-2 border-slate-200 pl-2 py-0.5 text-[10px] text-slate-600">
+                        {dpAmount > 0 && (
+                          <div className="flex justify-between">
+                            <span>
+                              DP ({formatDateOnlyID(transaction.date)},{' '}
+                              {transaction.downPaymentMethod || 'Tunai'})
+                            </span>
+                            <span>{formatRupiah(dpAmount)}</span>
+                          </div>
+                        )}
+                        {installments.map((dp, idx) => (
+                          <div key={dp.id} className="flex justify-between">
+                            <span>
+                              Cicilan #{idx + 1} ({formatDateOnlyID(dp.date)}, {dp.method})
+                            </span>
+                            <span>{formatRupiah(dp.amount)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <div
                     className={`flex justify-between text-[11px] font-bold ${
                       debtInfo.isPaidOff ? 'text-emerald-700' : 'text-red-600'

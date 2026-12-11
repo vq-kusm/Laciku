@@ -254,7 +254,22 @@ export function buildWhatsAppReceiptText(
       Math.max(0, transaction.paidAmount ?? transaction.cashReceived ?? 0)
     );
     const remaining = Math.max(0, netBill - paid);
+    const installments = transaction.debtPayments || [];
+    const dpAmount = Math.max(
+      0,
+      paid - installments.reduce((sum, p) => sum + p.amount, 0)
+    );
     lines.push(`Sudah Dibayar  : ${formatRupiah(paid)}`);
+    if (dpAmount > 0) {
+      lines.push(
+        `  • DP (${formatDateOnlyID(transaction.date)}, ${transaction.downPaymentMethod || 'Tunai'}): ${formatRupiah(dpAmount)}`
+      );
+    }
+    installments.forEach((dp, idx) => {
+      lines.push(
+        `  • Cicilan #${idx + 1} (${formatDateOnlyID(dp.date)}, ${dp.method}): ${formatRupiah(dp.amount)}`
+      );
+    });
     lines.push(
       remaining > 0
         ? `*SISA KASBON   : ${formatRupiah(remaining)}*`

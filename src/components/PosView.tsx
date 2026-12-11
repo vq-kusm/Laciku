@@ -63,6 +63,7 @@ export const PosView: React.FC<PosViewProps> = ({
     'Semua'
   );
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [unitPickerProduct, setUnitPickerProduct] = useState<Product | null>(null);
@@ -224,7 +225,49 @@ export const PosView: React.FC<PosViewProps> = ({
     );
   };
 
+  const clearQtyDraft = (cartItemId: string) => {
+    setQtyInputs((prev) => {
+      if (!(cartItemId in prev)) return prev;
+      const next = { ...prev };
+      delete next[cartItemId];
+      return next;
+    });
+  };
+
+  const handleQtyTextChange = (cartItemId: string, rawInput: string) => {
+    const normalized = rawInput.replace(',', '.').replace(/[^0-9.]/g, '');
+    const firstDotIdx = normalized.indexOf('.');
+    let clean =
+      firstDotIdx >= 0
+        ? normalized.slice(0, firstDotIdx + 1) +
+          normalized.slice(firstDotIdx + 1).replace(/\./g, '')
+        : normalized;
+
+    // Prevent "01" -> convert to "1", while preserving "0." or "0.5"
+    clean = clean.replace(/^0+(?=\d)/, '');
+
+    setQtyInputs((prev) => ({ ...prev, [cartItemId]: clean }));
+
+    if (clean === '' || clean === '.') {
+      updateCartItem(cartItemId, { qty: 0 });
+      return;
+    }
+
+    const parsed = parseFloat(clean);
+    updateCartItem(cartItemId, {
+      qty: Number.isFinite(parsed) ? Math.max(0, parsed) : 0,
+    });
+  };
+
+  const handleQtyBlur = (cartItemId: string, currentQty: number) => {
+    if (!Number.isFinite(currentQty) || currentQty <= 0) {
+      updateCartItem(cartItemId, { qty: 1 });
+    }
+    clearQtyDraft(cartItemId);
+  };
+
   const removeCartItem = (cartItemId: string) => {
+    clearQtyDraft(cartItemId);
     setCart((prev) => prev.filter((item) => item.cartItemId !== cartItemId));
   };
 
@@ -324,6 +367,7 @@ export const PosView: React.FC<PosViewProps> = ({
 
     onCompleteSale(newTransaction, deductionsByProductId);
     setCart([]);
+    setQtyInputs({});
     setCustomerName('');
     setCustomerPhone('');
     setCheckoutModalOpen(false);
@@ -507,7 +551,10 @@ export const PosView: React.FC<PosViewProps> = ({
             {resolvedCart.length > 0 && (
               <button
                 type="button"
-                onClick={() => setCart([])}
+                onClick={() => {
+                  setCart([]);
+                  setQtyInputs({});
+                }}
                 className="text-xs font-semibold text-red-600 hover:text-red-700"
               >
                 Kosongkan
@@ -607,36 +654,40 @@ export const PosView: React.FC<PosViewProps> = ({
                       <div className="mt-0.5 flex items-center rounded-lg border border-slate-300">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            clearQtyDraft(line.cartItemId);
                             updateCartItem(line.cartItemId, {
                               qty: Math.max(0.1, Math.round((line.qty - 0.5) * 100) / 100),
-                            })
-                          }
+                            });
+                          }}
                           className="px-2 py-1.5 text-slate-600 hover:bg-slate-100"
                           aria-label="Kurangi jumlah"
                         >
                           <Minus className="h-3.5 w-3.5" />
                         </button>
                         <input
-                          type="number"
-                          min="0.01"
-                          step="any"
-                          value={line.qty}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value);
-                            updateCartItem(line.cartItemId, {
-                              qty: Number.isFinite(val) ? Math.max(0, val) : 0,
-                            });
-                          }}
+                          type="text"
+                          inputMode="decimal"
+                          value={
+                            qtyInputs[line.cartItemId] !== undefined
+                              ? qtyInputs[line.cartItemId]
+                              : String(line.qty)
+                          }
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) =>
+                            handleQtyTextChange(line.cartItemId, e.target.value)
+                          }
+                          onBlur={() => handleQtyBlur(line.cartItemId, line.qty)}
                           className="w-full min-w-0 bg-transparent px-1 py-1 text-center font-mono text-xs font-semibold text-slate-900 tabular-nums focus:outline-none"
                         />
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            clearQtyDraft(line.cartItemId);
                             updateCartItem(line.cartItemId, {
                               qty: Math.round((line.qty + 0.5) * 100) / 100,
-                            })
-                          }
+                            });
+                          }}
                           className="px-2 py-1.5 text-slate-600 hover:bg-slate-100"
                           aria-label="Tambah jumlah"
                         >
@@ -747,7 +798,7 @@ export const PosView: React.FC<PosViewProps> = ({
               className="w-full rounded-lg bg-amber-600 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
             >
               {cartSummary.hasStockError
-                ? 'Perbaiki Stok Melebihi Batas'
+                ? 'Jumlah Keranjang Melebihi Stok'
                 : 'Proses Pembayaran'}
             </button>
           </div>

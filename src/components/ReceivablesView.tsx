@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardList,
+  History,
   MessageCircle,
   Printer,
   Search,
@@ -54,6 +55,12 @@ export const ReceivablesView: React.FC<ReceivablesViewProps> = ({
   const [payNote, setPayNote] = useState('');
   const [payError, setPayError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [historyTargetId, setHistoryTargetId] = useState<string | null>(null);
+
+  const historyTarget = useMemo(
+    () => transactions.find((t) => t.id === historyTargetId) || null,
+    [transactions, historyTargetId]
+  );
 
   const kasbonList = useMemo(() => {
     return transactions
@@ -387,10 +394,19 @@ export const ReceivablesView: React.FC<ReceivablesViewProps> = ({
                         <div className="text-xs font-semibold text-emerald-700">
                           {formatRupiah(debt.paidAmount)}
                         </div>
-                        {Array.isArray(trx.debtPayments) && trx.debtPayments.length > 0 && (
-                          <div className="text-[11px] text-slate-400">
-                            {trx.debtPayments.length}x cicilan
-                          </div>
+                        {((Array.isArray(trx.debtPayments) &&
+                          trx.debtPayments.length > 0) ||
+                          debt.paidAmount > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => setHistoryTargetId(trx.id)}
+                            className="mt-0.5 text-[11px] font-medium text-amber-700 underline decoration-amber-300 underline-offset-2 hover:text-amber-800"
+                          >
+                            {Array.isArray(trx.debtPayments) &&
+                            trx.debtPayments.length > 0
+                              ? `${trx.debtPayments.length}x cicilan · Lihat tgl`
+                              : 'Lihat detail DP'}
+                          </button>
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-right font-mono text-xs font-bold tabular-nums whitespace-nowrap">
@@ -426,6 +442,15 @@ export const ReceivablesView: React.FC<ReceivablesViewProps> = ({
                               </a>
                             </>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setHistoryTargetId(trx.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            title="Lihat riwayat tanggal DP dan semua cicilan"
+                          >
+                            <History className="h-3.5 w-3.5" />
+                            <span>Riwayat</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => onShowReceipt(trx)}
@@ -568,6 +593,200 @@ export const ReceivablesView: React.FC<ReceivablesViewProps> = ({
           </form>
         </div>
       )}
+
+      {/* Modal Riwayat Tanggal Cicilan & DP */}
+      {historyTarget &&
+        (() => {
+          const debt = getTransactionDebtInfo(historyTarget);
+          const installments = historyTarget.debtPayments || [];
+          const installmentsSum = installments.reduce((s, p) => s + p.amount, 0);
+          const dpAmount = Math.max(0, debt.paidAmount - installmentsSum);
+
+          type TimelineEntry = {
+            key: string;
+            label: string;
+            date: string;
+            method: string;
+            amount: number;
+            receivedBy?: string;
+            note?: string;
+            remainingAfter: number;
+          };
+
+          const entries: TimelineEntry[] = [];
+          let runningPaid = 0;
+
+          if (dpAmount > 0) {
+            runningPaid += dpAmount;
+            entries.push({
+              key: 'dp',
+              label: 'Uang Muka (DP)',
+              date: historyTarget.date,
+              method: historyTarget.downPaymentMethod || 'Tunai',
+              amount: dpAmount,
+              receivedBy: historyTarget.cashierName,
+              note: 'Pembayaran awal saat transaksi',
+              remainingAfter: Math.max(0, debt.netBill - runningPaid),
+            });
+          }
+
+          installments.forEach((dp, idx) => {
+            runningPaid += dp.amount;
+            entries.push({
+              key: dp.id,
+              label: `Cicilan ke-${idx + 1}`,
+              date: dp.date,
+              method: dp.method,
+              amount: dp.amount,
+              receivedBy: dp.receivedBy,
+              note: dp.note,
+              remainingAfter: Math.max(0, debt.netBill - runningPaid),
+            });
+          });
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+              <div className="my-6 w-full max-w-2xl rounded-xl border border-slate-200 bg-white shadow-xl">
+                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      Riwayat Pembayaran Cicilan — {historyTarget.invoiceNumber}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Pelanggan: <strong>{historyTarget.customerName}</strong>
+                      {historyTarget.dueDate
+                        ? ` · Jatuh Tempo: ${formatDateOnlyID(historyTarget.dueDate)}`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTargetId(null)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-4 p-5">
+                  <div className="grid grid-cols-3 gap-3 rounded-xl bg-slate-900 p-4 text-white tabular-nums">
+                    <div>
+                      <div className="text-[11px] text-slate-400">Total Tagihan</div>
+                      <div className="mt-0.5 font-mono text-sm font-bold">
+                        {formatRupiah(debt.netBill)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-400">
+                        Total Masuk ({installments.length}x cicilan)
+                      </div>
+                      <div className="mt-0.5 font-mono text-sm font-bold text-emerald-400">
+                        {formatRupiah(debt.paidAmount)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-400">Sisa Kasbon</div>
+                      <div
+                        className={`mt-0.5 font-mono text-sm font-bold ${
+                          debt.isPaidOff ? 'text-emerald-400' : 'text-amber-400'
+                        }`}
+                      >
+                        {debt.isPaidOff ? 'LUNAS' : formatRupiah(debt.remainingDebt)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="max-h-[45vh] overflow-y-auto rounded-lg border border-slate-200">
+                    {entries.length === 0 ? (
+                      <div className="px-4 py-10 text-center text-xs text-slate-500">
+                        Belum ada pembayaran DP maupun cicilan yang dicatat untuk nota ini.
+                      </div>
+                    ) : (
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                          <tr>
+                            <th className="px-3.5 py-2.5">Tahap</th>
+                            <th className="px-3.5 py-2.5">Tanggal &amp; Jam Bayar</th>
+                            <th className="px-3.5 py-2.5">Metode</th>
+                            <th className="px-3.5 py-2.5 text-right">Nominal</th>
+                            <th className="px-3.5 py-2.5 text-right">Sisa Setelahnya</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {entries.map((entry) => (
+                            <tr key={entry.key} className="hover:bg-slate-50/70">
+                              <td className="px-3.5 py-2.5">
+                                <div className="font-semibold text-slate-900">
+                                  {entry.label}
+                                </div>
+                                {(entry.note || entry.receivedBy) && (
+                                  <div className="mt-0.5 text-[11px] text-slate-500">
+                                    {entry.note ? `${entry.note}` : ''}
+                                    {entry.note && entry.receivedBy ? ' · ' : ''}
+                                    {entry.receivedBy ? `Oleh ${entry.receivedBy}` : ''}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 tabular-nums whitespace-nowrap">
+                                {formatDateTimeID(entry.date)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-slate-700 whitespace-nowrap">
+                                {entry.method}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                                +{formatRupiah(entry.amount)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                                {entry.remainingAfter <= 0
+                                  ? 'Rp 0 (Lunas)'
+                                  : formatRupiah(entry.remainingAfter)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3.5">
+                  <button
+                    type="button"
+                    onClick={() => onShowReceipt(historyTarget)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>Lihat Struk Lengkap</span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    {!debt.isPaidOff && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = historyTarget;
+                          setHistoryTargetId(null);
+                          openPayModal(target);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700"
+                      >
+                        <Wallet className="h-3.5 w-3.5" />
+                        <span>Bayar Cicilan Berikutnya</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setHistoryTargetId(null)}
+                      className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 };

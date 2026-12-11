@@ -43,6 +43,7 @@ const RETURN_REASONS = [
   'Barang cacat',
   'Sisa proyek',
   'Tukar barang lain',
+  'Alasan lain',
 ];
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
@@ -466,18 +467,27 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           </td>
                           <td className="p-3">
                             <input
-                              type="number"
-                              min="0"
-                              max={maxRet}
-                              step="any"
+                              type="text"
+                              inputMode="decimal"
                               disabled={maxRet <= 0}
                               value={returnQtys[item.id] ?? '0'}
-                              onChange={(e) =>
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) => {
+                                const clean = e.target.value
+                                  .replace(',', '.')
+                                  .replace(/[^0-9.]/g, '')
+                                  .replace(/^0+(?=\d)/, '');
                                 setReturnQtys((prev) => ({
                                   ...prev,
-                                  [item.id]: e.target.value,
-                                }))
-                              }
+                                  [item.id]: clean,
+                                }));
+                              }}
+                              onBlur={() => {
+                                setReturnQtys((prev) => ({
+                                  ...prev,
+                                  [item.id]: prev[item.id] ? prev[item.id] : '0',
+                                }));
+                              }}
                               className={`w-24 rounded-md border px-2.5 py-1.5 font-mono text-xs tabular-nums focus:outline-none ${
                                 overLimit
                                   ? 'border-red-500 bg-red-50 text-red-700'
